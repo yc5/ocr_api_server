@@ -1,4 +1,6 @@
 # encoding=utf-8
+import io
+from PIL import Image
 import argparse
 import base64
 import json
@@ -28,15 +30,15 @@ class Server(object):
             print("ocr模块开启")
             if self.old_option:
                 print("使用OCR旧模型启动")
-                self.ocr = ddddocr.DdddOcr(old=True)
+                self.ocr = ddddocr.DdddOcr(old=True, show_ad=False)
             else:
                 print("使用OCR新模型启动，如需要使用旧模型，请额外添加参数  --old开启")
-                self.ocr = ddddocr.DdddOcr()
+                self.ocr = ddddocr.DdddOcr(show_ad=False)
         else:
             print("ocr模块未开启，如需要使用，请使用参数  --ocr开启")
         if self.det_option:
             print("目标检测模块开启")
-            self.det = ddddocr.DdddOcr(det=True)
+            self.det = ddddocr.DdddOcr(det=True, show_ad=False)
         else:
             print("目标检测模块未开启，如需要使用，请使用参数  --det开启")
 
@@ -70,13 +72,55 @@ def _build_cors_preflight_response():
     response.headers.add("Access-Control-Allow-Methods", "*")
     return response
 
+def add_white_background_to_base64(base64_str):
+    # 1. Handle and remove the data URI header if present
+    header = ""
+    if "," in base64_str:
+        header, base64_str = base64_str.split(",", 1)
+        header += ","  # Keep the header to prepend it later
+
+    # 2. Decode Base64 string to bytes and open the image
+    image_bytes = base64.b64decode(base64_str)
+    img = Image.open(io.BytesIO(image_bytes))
+
+    # 3. Process if image has transparency or alpha channel
+    if img.mode in ('RGBA', 'LA') or (img.mode == 'P' and 'transparency' in img.info):
+        # Convert to RGBA to ensure we have a reliable alpha channel
+        img = img.convert("RGBA")
+        
+        # Create a solid white background image of the exact same size
+        background = Image.new("RGBA", img.size, (255, 255, 255, 255))
+        
+        # Composite the image over the background using the alpha channel as mask
+        final_img = Image.alpha_composite(background, img)
+        
+        # Convert back to RGB (drops the alpha channel since it is now fully opaque)
+        final_img = final_img.convert("RGB")
+    else:
+        # If no alpha channel, conversion is skipped to save performance
+        final_img = img.convert("RGB")
+
+    # 4. Save the final image to bytes as JPEG or PNG
+    output_buffer = io.BytesIO()
+    # JPEG does not support alpha, making it smaller for non-transparent images
+    final_img.save(output_buffer, format="JPEG", quality=90)
+    
+    # 5. Encode back to Base64 string
+    output_bytes = output_buffer.getvalue()
+    new_base64_str = base64.b64encode(output_bytes).decode('utf-8')
+
+    # Return with the correct header if the input had one
+    if header:
+        return f"data:image/jpeg;base64,{new_base64_str}"
+    return new_base64_str
+
 def get_img(request, img_type='file', img_name='image'):
     if img_type == 'b64':
-        img = base64.b64decode(request.get_data()) # 
         try: # json str of multiple images
-            dic = json.loads(img)
-            img = base64.b64decode(dic.get(img_name).encode())
+            request_base64_str = request.get_data(as_text=True)
+            img = add_white_background_to_base64(request_base64_str)
         except Exception as e: # just base64 of single image
+            print("Exception:", e)
             pass
     else:
         img = request.files.get(img_name).read()
