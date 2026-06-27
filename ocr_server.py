@@ -109,7 +109,7 @@ def ocr(opt, img_type='file', ret_type='text'):
         elif opt == 'det':
             result = server.detection(img)
         else:
-            raise f"<opt={opt}> is invalid"
+            raise ValueError(f"<opt={opt}> is invalid")
         return set_ret(result, ret_type)
     except Exception as e:
         return set_ret(e, ret_type)
