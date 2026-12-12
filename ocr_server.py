@@ -42,8 +42,13 @@ class Server(object):
         else:
             print("目标检测模块未开启，如需要使用，请使用参数  --det开启")
 
-    def classification(self, img: bytes):
+    def classification(self, img: bytes, set_ranges=None):
         if self.ocr_option:
+            if set_ranges is not None:
+                if isinstance(set_ranges, str) and set_ranges.isdigit():
+                    print("设置OCR识别范围为：", set_ranges)
+                    set_ranges = int(set_ranges)
+                self.ocr.set_ranges(set_ranges)
             return self.ocr.classification(img)
         else:
             raise Exception("ocr模块未开启")
@@ -143,13 +148,14 @@ def set_ret(result, ret_type='text'):
 
 @app.route('/<opt>/<img_type>', methods=['POST', 'OPTIONS'])
 @app.route('/<opt>/<img_type>/<ret_type>', methods=['POST', 'OPTIONS'])
-def ocr(opt, img_type='file', ret_type='text'):
+@app.route('/<opt>/<img_type>/<ret_type>/<set_ranges>', methods=['POST', 'OPTIONS'])
+def ocr(opt, img_type='file', ret_type='text', set_ranges=None):
     if request.method == "OPTIONS": # CORS preflight
         return _build_cors_preflight_response()
     try:
         img = get_img(request, img_type)
         if opt == 'ocr':
-            result = server.classification(img)
+            result = server.classification(img, set_ranges=set_ranges)
         elif opt == 'det':
             result = server.detection(img)
         else:
