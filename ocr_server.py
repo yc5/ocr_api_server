@@ -46,8 +46,18 @@ class Server(object):
         if self.ocr_option:
             if set_ranges is not None:
                 if isinstance(set_ranges, str) and set_ranges.isdigit():
-                    print("设置OCR识别范围为：", set_ranges)
                     set_ranges = int(set_ranges)
+                ranges_map = {
+                    0: "纯数字 0-9",
+                    1: "纯小写英文 a-z",
+                    2: "纯大写英文 A-Z",
+                    3: "小写英文 + 大写英文",
+                    4: "小写英文 + 数字",
+                    5: "大写英文 + 数字",
+                    6: "小写英文 + 大写英文 + 数字",
+                    7: "默认字符库 - 小写英文 - 大写英文 - 数字",
+                }
+                print("设置OCR识别范围为：", ranges_map.get(set_ranges, set_ranges))
                 self.ocr.set_ranges(set_ranges)
             return self.ocr.classification(img)
         else:
