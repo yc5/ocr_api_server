@@ -5,6 +5,8 @@ import argparse
 import base64
 import json
 
+import ast
+import operator
 import ddddocr
 from flask import Flask, request, make_response
 
@@ -63,6 +65,11 @@ class Server(object):
         else:
             raise Exception("ocr模块未开启")
 
+    def calc(self, img: bytes, set_ranges=None):
+        raw_text = self.classification(img, set_ranges=set_ranges)
+        print("算式:", raw_text)
+        return _eval_arithmetic(raw_text)
+
     def detection(self, img: bytes):
         if self.det_option:
             return self.det.detection(img)
@@ -77,6 +84,48 @@ class Server(object):
             return dddd.slide_comparison(target_img, bg_img)
         else:
             raise Exception(f"不支持的滑块算法类型: {algo_type}")
+
+_BIN_OPS = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+    ast.FloorDiv: operator.floordiv,
+}
+_UNARY_OPS = {
+    ast.UAdd: operator.pos,
+    ast.USub: operator.neg,
+}
+
+
+def _eval_ast_node(node):
+    if isinstance(node, ast.Expression):
+        return _eval_ast_node(node.body)
+    if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+        return node.value
+    if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
+        return _BIN_OPS[type(node.op)](_eval_ast_node(node.left), _eval_ast_node(node.right))
+    if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
+        return _UNARY_OPS[type(node.op)](_eval_ast_node(node.operand))
+    raise ValueError("Unsupported expression")
+
+
+def _eval_arithmetic(raw_text: str) -> str:
+    expr = raw_text.split("=", 1)[0]
+    for src, dst in (("×", "*"), ("x", "*"), ("X", "*"), ("÷", "/"), ("＋", "+"), ("－", "-")):
+        expr = expr.replace(src, dst)
+    expr = expr.replace("?", "").replace("？", "").replace(" ", "").strip()
+    if not expr:
+        raise ValueError(f"无法解析算术表达式: {raw_text}")
+    try:
+        tree = ast.parse(expr, mode="eval")
+        result = _eval_ast_node(tree)
+    except Exception as exc:
+        raise ValueError(f"无法解析算术表达式: {raw_text}") from exc
+    if isinstance(result, float) and result.is_integer():
+        result = int(result)
+    return str(result)
+
 
 server = Server(ocr=not args.ocr, det=args.det, old=args.old) if all([not args.ocr, not args.det]) else Server(ocr=args.ocr, det=args.det, old=args.old)
 
@@ -168,6 +217,8 @@ def ocr(opt, img_type='file', ret_type='text', set_ranges=None):
             result = server.classification(img, set_ranges=set_ranges)
         elif opt == 'det':
             result = server.detection(img)
+        elif opt == 'calc':
+            result = server.calc(img, set_ranges=set_ranges)
         else:
             raise ValueError(f"<opt={opt}> is invalid")
         return set_ret(result, ret_type)
