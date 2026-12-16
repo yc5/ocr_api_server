@@ -7,6 +7,7 @@ import json
 
 import ast
 import operator
+import re
 import ddddocr
 from flask import Flask, request, make_response
 
@@ -111,12 +112,13 @@ def _eval_ast_node(node):
 
 
 def _eval_arithmetic(raw_text: str) -> str:
-    expr = raw_text.split("=", 1)[0]
+    normalized = raw_text
     for src, dst in (("×", "*"), ("x", "*"), ("X", "*"), ("÷", "/"), ("＋", "+"), ("－", "-")):
-        expr = expr.replace(src, dst)
-    expr = expr.replace("?", "").replace("？", "").replace(" ", "").strip()
-    if not expr:
+        normalized = normalized.replace(src, dst)
+    match = re.match(r"^\s*(\d{1,2})\s*([+\-*/])\s*(\d{1,2})", normalized)
+    if not match:
         raise ValueError(f"无法解析算术表达式: {raw_text}")
+    expr = f"{match.group(1)}{match.group(2)}{match.group(3)}"
     try:
         tree = ast.parse(expr, mode="eval")
         result = _eval_ast_node(tree)
