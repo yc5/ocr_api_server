@@ -62,7 +62,9 @@ class Server(object):
                 }
                 print("设置OCR识别范围为：", ranges_map.get(set_ranges, set_ranges))
                 self.ocr.set_ranges(set_ranges)
-            return self.ocr.classification(img)
+            result = self.ocr.classification(img)
+            print("辨識結果：", result)
+            return result
         else:
             raise Exception("ocr模块未开启")
 
@@ -113,17 +115,17 @@ def _eval_ast_node(node):
 
 def _eval_arithmetic(raw_text: str) -> str:
     normalized = raw_text
-    for src, dst in (("×", "*"), ("x", "*"), ("X", "*"), ("÷", "/"), ("＋", "+"), ("－", "-")):
+    for src, dst in (("×", "*"), ("x", "*"), ("X", "*"), ("÷", "/"), ("＋", "+"), ("－", "-"), ("o", "0")):
         normalized = normalized.replace(src, dst)
     match = re.match(r"^\s*(\d{1,2})\s*([+\-*/])\s*(\d{1,2})", normalized)
     if not match:
-        raise ValueError(f"无法解析算术表达式: {raw_text}")
+        return raw_text
     expr = f"{match.group(1)}{match.group(2)}{match.group(3)}"
     try:
         tree = ast.parse(expr, mode="eval")
         result = _eval_ast_node(tree)
-    except Exception as exc:
-        raise ValueError(f"无法解析算术表达式: {raw_text}") from exc
+    except Exception:
+        return raw_text
     if isinstance(result, float) and result.is_integer():
         result = int(result)
     return str(result)
